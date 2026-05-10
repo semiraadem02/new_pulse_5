@@ -276,36 +276,64 @@ export default function AppointmentsScreen() {
                   </View>
                 </View>
 
-                {(canCancel || rawStatus === "cancelled" || rawStatus === "declined") && (
-                  <View style={[styles.apptActions, { borderTopColor: cardBorder }]}>
-                    {rawStatus === "cancelled" || rawStatus === "declined" ? (
-                      <Pressable
-                        onPress={() => {
-                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                          router.push({
-                            pathname: "/booking",
-                            params: { doctorId: a.doctorUserId, doctorName: providerName, specialty },
-                          });
-                        }}
-                        style={[styles.actionBtn, { backgroundColor: "#315d93" + "15", borderColor: "#315d93" }]}
-                      >
-                        <Feather name="refresh-cw" size={13} color="#315d93" />
-                        <Text style={[styles.actionBtnText, { color: "#315d93" }]}>Book Again</Text>
-                      </Pressable>
-                    ) : (
-                      <Pressable
-                        onPress={() => {
-                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                          handleCancel(a.id, providerName);
-                        }}
-                        style={[styles.actionBtn, { backgroundColor: "#DC2626" + "10", borderColor: "#DC2626" }]}
-                      >
-                        <Feather name="x" size={13} color="#DC2626" />
-                        <Text style={[styles.actionBtnText, { color: "#DC2626" }]}>Cancel</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                )}
+                {(() => {
+                  const isVideo = serviceType === "video" || serviceType === "Video Consultation";
+                  const isConfirmed = rawStatus === "scheduled" || rawStatus === "accepted" || rawStatus === "confirmed";
+                  const showVideoJoin = isVideo && isConfirmed;
+                  const showActions = canCancel || rawStatus === "cancelled" || rawStatus === "declined" || showVideoJoin;
+                  if (!showActions) return null;
+                  return (
+                    <View style={[styles.apptActions, { borderTopColor: cardBorder }]}>
+                      {showVideoJoin && (
+                        <Pressable
+                          onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                            router.push({
+                              pathname: "/video-consultation",
+                              params: {
+                                appointmentId: a.id,
+                                doctorId: a.doctorUserId ?? "",
+                                doctorName: providerName,
+                                specialty,
+                                isDoctor: "false",
+                              },
+                            });
+                          }}
+                          style={[styles.actionBtn, { backgroundColor: "#315d93", borderColor: "#315d93", flex: 1 }]}
+                        >
+                          <Feather name="video" size={13} color="#fff" />
+                          <Text style={[styles.actionBtnText, { color: "#fff" }]}>Join Video Call</Text>
+                        </Pressable>
+                      )}
+                      {rawStatus === "cancelled" || rawStatus === "declined" ? (
+                        <Pressable
+                          onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                            router.push({
+                              pathname: "/booking",
+                              params: { doctorId: a.doctorUserId, doctorName: providerName, specialty },
+                            });
+                          }}
+                          style={[styles.actionBtn, { backgroundColor: "#315d93" + "15", borderColor: "#315d93" }]}
+                        >
+                          <Feather name="refresh-cw" size={13} color="#315d93" />
+                          <Text style={[styles.actionBtnText, { color: "#315d93" }]}>Book Again</Text>
+                        </Pressable>
+                      ) : canCancel ? (
+                        <Pressable
+                          onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                            handleCancel(a.id, providerName);
+                          }}
+                          style={[styles.actionBtn, { backgroundColor: "#DC2626" + "10", borderColor: "#DC2626" }]}
+                        >
+                          <Feather name="x" size={13} color="#DC2626" />
+                          <Text style={[styles.actionBtnText, { color: "#DC2626" }]}>Cancel</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  );
+                })()}
               </View>
             );
           })

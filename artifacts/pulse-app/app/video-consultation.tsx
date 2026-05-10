@@ -28,12 +28,13 @@ import {
 type Phase = "precheck" | "waiting" | "call" | "postcall";
 
 export default function VideoConsultationScreen() {
-  const { doctorId, doctorName, specialty, roomName: paramRoomName, isDoctor } = useLocalSearchParams<{
+  const { doctorId, doctorName, specialty, roomName: paramRoomName, isDoctor, appointmentId } = useLocalSearchParams<{
     doctorId: string;
     doctorName: string;
     specialty: string;
     roomName?: string;
     isDoctor?: string;
+    appointmentId?: string;
   }>();
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 0 : insets.top;
@@ -54,11 +55,14 @@ export default function VideoConsultationScreen() {
   const [currentCallId, setCurrentCallId] = useState<string | null>(null);
   const [waitingForAccept, setWaitingForAccept] = useState(false);
 
+  // Always use appointmentId-based room when available — guarantees both sides join the same room
   const roomName = useRef(
     paramRoomName ??
-      `pulse${(doctorId ?? "doctor").replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}${Math.floor(
-        Date.now() / 86400000
-      )}`
+      (appointmentId
+        ? `pulse_${appointmentId.replace(/[^a-zA-Z0-9]/g, "")}`
+        : `pulse${(doctorId ?? "doctor").replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}${Math.floor(
+            Date.now() / 86400000
+          )}`)
   ).current;
 
   const pulseAnim = useRef(new Animated.Value(1)).current;

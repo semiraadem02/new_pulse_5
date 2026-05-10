@@ -646,6 +646,30 @@ export default function ProviderDashboard() {
                       </Pressable>
                     </View>
                   )}
+                  {(req.status === "accepted" || req.status === "scheduled") &&
+                    req.service.toLowerCase().includes("video") && (
+                    <View style={styles.requestActions}>
+                      <Pressable
+                        onPress={() => {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                          router.push({
+                            pathname: "/video-consultation",
+                            params: {
+                              appointmentId: req.id,
+                              doctorId: user?.id ?? "",
+                              doctorName: user?.name ?? "Dr. Provider",
+                              specialty: "",
+                              isDoctor: "true",
+                            },
+                          });
+                        }}
+                        style={({ pressed }) => [styles.actionBtn, { backgroundColor: "#315d93", flex: 1, opacity: pressed ? 0.8 : 1 }]}
+                      >
+                        <Feather name="video" size={14} color="#fff" />
+                        <Text style={[styles.actionBtnText, { color: "#fff" }]}>Join Video Call</Text>
+                      </Pressable>
+                    </View>
+                  )}
                 </View>
               ))
             )}

@@ -1,8 +1,9 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Platform,
   Pressable,
@@ -12,21 +13,44 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ETHIOPIAN_DOCTORS } from "@/data/ethiopianDoctors";
+import { getDoctorByUserId } from "@/lib/supabase";
 import { useApp } from "@/context/AppContext";
 import { useColors } from "@/hooks/useColors";
 
 export default function ProviderDetailScreen() {
-  const { id, doctorId } = useLocalSearchParams<{ id: string; doctorId: string }>();
+  const params = useLocalSearchParams<{
+    doctorId?: string;
+    id?: string;
+    doctorName?: string;
+  }>();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { user } = useApp();
   const [activeTab, setActiveTab] = useState<"about" | "services">("about");
+  const [doctor, setDoctor] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
   const topPad = Platform.OS === "web" ? 0 : insets.top;
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
 
-  const resolvedId = id ?? doctorId;
-  const doctor = ETHIOPIAN_DOCTORS.find((d) => d.id === resolvedId) ?? ETHIOPIAN_DOCTORS[0];
+  const userId = params.doctorId ?? params.id ?? "";
+
+  useEffect(() => {
+    if (!userId) {
+      setFetchError("No provider ID supplied.");
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setFetchError(null);
+    getDoctorByUserId(userId)
+      .then((data) => setDoctor(data))
+      .catch((err) => {
+        setFetchError(err?.message ?? "Could not load provider profile.");
+      })
+      .finally(() => setLoading(false));
+  }, [userId]);
 
   const bg = colors.isDark ? colors.background : "#FFFFFF";
   const textPrimary = colors.isDark ? "#FFFFFF" : "#202937";
@@ -34,23 +58,18 @@ export default function ProviderDetailScreen() {
   const cardBg = colors.isDark ? "rgba(255,255,255,0.06)" : "#F4F7FB";
   const borderCol = colors.isDark ? "rgba(255,255,255,0.1)" : "#E2E8F0";
 
-  const startVideoCall = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (!user) {
-      Alert.alert("Sign in required", "Please sign in to start a video consultation.");
-      return;
-    }
-    if (!doctor.available) {
-      Alert.alert("Doctor Unavailable", `${doctor.name} is currently not available. Please book an appointment or try later.`);
-      return;
-    }
-    router.push({
-      pathname: "/video-consultation",
-      params: { doctorId: doctor.id, doctorName: doctor.name, specialty: doctor.specialty },
-    });
-  };
+  const hasVideo = doctor?.serviceModes?.video === true;
+  const hasAudio = doctor?.serviceModes?.audio === true;
+  const hasInPerson = doctor?.serviceModes?.inPerson === true;
+  const hasHomeVisit = doctor?.serviceModes?.homeVisit === true;
+  const isAvailable = hasVideo || hasAudio || hasInPerson || hasHomeVisit ||
+    (doctor?.availability && doctor.availability.length > 0);
 
-  const bookAppointment = () => {
+  const initials = doctor
+    ? (doctor.name ?? "").split(" ").slice(0, 2).map((n: string) => n[0]).join("")
+    : (params.doctorName ?? "").split(" ").slice(0, 2).map((n) => n[0]).join("");
+
+  const goBook = (serviceType?: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (!user) {
       Alert.alert("Sign in required", "Please sign in to book an appointment.");
@@ -58,104 +77,156 @@ export default function ProviderDetailScreen() {
     }
     router.push({
       pathname: "/booking",
-      params: { doctorId: doctor.id, doctorName: doctor.name, specialty: doctor.specialty },
+      params: {
+        doctorId: doctor?.userId ?? userId,
+        doctorName: doctor?.name ?? params.doctorName ?? "Provider",
+        specialty: doctor?.specialty ?? "",
+        serviceType: serviceType ?? "",
+      },
     });
   };
 
+  const goVideoCall = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (!user) {
+      Alert.alert("Sign in required", "Please sign in to start a video consultation.");
+      return;
+    }
+    if (!isAvailable) {
+      Alert.alert("Provider Unavailable", `${doctor?.name ?? "This provider"} is currently not available. Please book an appointment.`);
+      return;
+    }
+    router.push({
+      pathname: "/video-consultation",
+      params: {
+        doctorId: doctor?.userId ?? userId,
+        doctorName: doctor?.name ?? params.doctorName ?? "Provider",
+        specialty: doctor?.specialty ?? "",
+      },
+    });
+  };
+
+  if (loading) {
+    return (
+      <View style={[styles.container, { backgroundColor: bg, justifyContent: "center", alignItems: "center" }]}>
+        <ActivityIndicator size="large" color="#315d93" />
+        <Text style={{ color: textMuted, fontFamily: "Inter_400Regular", fontSize: 14, marginTop: 12 }}>
+          Loading provider profile…
+        </Text>
+      </View>
+    );
+  }
+
+  if (fetchError || !doctor) {
+    return (
+      <View style={[styles.container, { backgroundColor: bg, justifyContent: "center", alignItems: "center" }]}>
+        <Pressable onPress={() => router.back()} style={[styles.backBtn, { position: "absolute", top: topPad + 12, left: 16 }]}>
+          <Feather name="arrow-left" size={22} color={textPrimary} />
+        </Pressable>
+        <Feather name="alert-circle" size={52} color="#DC2626" />
+        <Text style={{ color: textPrimary, fontFamily: "Inter_700Bold", fontSize: 18, marginTop: 16, textAlign: "center" }}>
+          Profile Not Found
+        </Text>
+        <Text style={{ color: textMuted, fontFamily: "Inter_400Regular", fontSize: 14, marginTop: 8, textAlign: "center", paddingHorizontal: 32 }}>
+          {fetchError ?? "Could not load this provider's profile."}
+        </Text>
+        <Pressable
+          onPress={() => { setLoading(true); setFetchError(null); getDoctorByUserId(userId).then(setDoctor).catch((e) => setFetchError(e?.message ?? "Error")).finally(() => setLoading(false)); }}
+          style={{ marginTop: 20, backgroundColor: "#315d93", paddingHorizontal: 24, paddingVertical: 12, borderRadius: 20 }}
+        >
+          <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 14 }}>Try Again</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const fee = doctor.consultationFee ? `ETB ${Number(doctor.consultationFee).toLocaleString()}` : "Contact for fee";
+
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
-      {/* ── Dark navy header ── */}
       <View style={[styles.header, { paddingTop: topPad + 10 }]}>
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
           <Feather name="arrow-left" size={22} color="#fff" />
         </Pressable>
 
-        {/* Avatar + name */}
         <View style={styles.profileSection}>
           <View style={styles.avatarWrap}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarInitials}>
-                {doctor.name.split(" ").slice(1, 3).map((n) => n[0]).join("")}
-              </Text>
+              <Text style={styles.avatarInitials}>{initials || "DR"}</Text>
             </View>
-            {doctor.onlineStatus && <View style={styles.onlineDot} />}
+            {isAvailable && <View style={styles.onlineDot} />}
           </View>
           <Text style={styles.docName}>{doctor.name}</Text>
-          <Text style={styles.docSpec}>{doctor.specialty}</Text>
-          <Text style={styles.docHosp}>{doctor.hospital} · {doctor.city}</Text>
+          <Text style={styles.docSpec}>{doctor.specialty ?? doctor.providerType ?? "Healthcare Provider"}</Text>
+          <Text style={styles.docHosp}>{doctor.city ?? "Addis Ababa"}</Text>
 
           <View style={styles.metaRow}>
             <View style={styles.metaItem}>
-              <Feather name="star" size={14} color="#D97706" />
-              <Text style={styles.metaVal}>{doctor.rating}</Text>
-            </View>
-            <View style={styles.metaDivider} />
-            <View style={styles.metaItem}>
               <Feather name="clock" size={14} color="rgba(255,255,255,0.7)" />
-              <Text style={styles.metaVal}>{doctor.experience}y exp</Text>
+              <Text style={styles.metaVal}>
+                {doctor.experienceYears ? `${doctor.experienceYears}y exp` : "Experienced"}
+              </Text>
             </View>
             <View style={styles.metaDivider} />
-            <View style={[styles.availBadge, { backgroundColor: doctor.available ? "#05966930" : "#64748B30" }]}>
-              <View style={[styles.availDot, { backgroundColor: doctor.available ? "#059669" : "#64748B" }]} />
-              <Text style={[styles.availText, { color: doctor.available ? "#059669" : "#94A3B8" }]}>
-                {doctor.available ? "Available Now" : "Unavailable"}
+            <View style={[styles.availBadge, { backgroundColor: isAvailable ? "#05966930" : "#64748B30" }]}>
+              <View style={[styles.availDot, { backgroundColor: isAvailable ? "#059669" : "#64748B" }]} />
+              <Text style={[styles.availText, { color: isAvailable ? "#059669" : "#94A3B8" }]}>
+                {isAvailable ? "Available" : "Unavailable"}
               </Text>
             </View>
           </View>
         </View>
 
-        {/* Tabs: About | Services */}
         <View style={styles.profileTabs}>
-          {(["about", "services"] as const).map((tab) => {
-            const labels = { about: "About", services: "Services" };
-            return (
-              <Pressable
-                key={tab}
-                onPress={() => setActiveTab(tab)}
-                style={[styles.profileTab, activeTab === tab && styles.profileTabActive]}
-              >
-                <Text style={[styles.profileTabText, { color: activeTab === tab ? "#fff" : "rgba(255,255,255,0.5)" }]}>
-                  {labels[tab]}
-                </Text>
-              </Pressable>
-            );
-          })}
+          {(["about", "services"] as const).map((tab) => (
+            <Pressable
+              key={tab}
+              onPress={() => setActiveTab(tab)}
+              style={[styles.profileTab, activeTab === tab && styles.profileTabActive]}
+            >
+              <Text style={[styles.profileTabText, { color: activeTab === tab ? "#fff" : "rgba(255,255,255,0.5)" }]}>
+                {tab === "about" ? "About" : "Services"}
+              </Text>
+            </Pressable>
+          ))}
         </View>
       </View>
 
-      {/* ── Scrollable content ── */}
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="always"
         contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: bottomPad + 100 }}
       >
-        {/* ABOUT */}
         {activeTab === "about" && (
           <>
-            <View style={[styles.card, { backgroundColor: cardBg, borderColor: borderCol }]}>
-              <Text style={[styles.cardTitle, { color: textPrimary }]}>Biography</Text>
-              <Text style={[styles.bio, { color: textMuted }]}>{doctor.bio}</Text>
-            </View>
+            {doctor.bio ? (
+              <View style={[styles.card, { backgroundColor: cardBg, borderColor: borderCol }]}>
+                <Text style={[styles.cardTitle, { color: textPrimary }]}>Biography</Text>
+                <Text style={[styles.bio, { color: textMuted }]}>{doctor.bio}</Text>
+              </View>
+            ) : null}
 
             <View style={[styles.card, { backgroundColor: cardBg, borderColor: borderCol }]}>
               <Text style={[styles.cardTitle, { color: textPrimary }]}>Details</Text>
               {[
-                { icon: "map-pin" as const, label: "Hospital", value: doctor.hospital },
-                { icon: "award" as const, label: "License No.", value: doctor.licenseNumber },
-                { icon: "dollar-sign" as const, label: "Consultation Fee", value: `${(doctor.price / 100).toLocaleString()} ${doctor.currency}` },
-                { icon: "clock" as const, label: "Experience", value: `${doctor.experience} years` },
-                { icon: "star" as const, label: "Rating", value: `${doctor.rating} / 5.0 (${doctor.reviewCount} reviews)` },
-              ].map((item) => (
-                <View key={item.label} style={[styles.detailRow, { borderBottomColor: borderCol }]}>
-                  <View style={[styles.detailIcon, { backgroundColor: "#315d93" + "18" }]}>
-                    <Feather name={item.icon} size={14} color="#315d93" />
+                { icon: "map-pin" as const, label: "Location", value: doctor.city ?? "Addis Ababa" },
+                doctor.licenseNo ? { icon: "award" as const, label: "License No.", value: doctor.licenseNo } : null,
+                { icon: "dollar-sign" as const, label: "Consultation Fee", value: fee },
+                doctor.experienceYears ? { icon: "clock" as const, label: "Experience", value: `${doctor.experienceYears} years` } : null,
+                doctor.phone ? { icon: "phone" as const, label: "Phone", value: doctor.phone } : null,
+              ]
+                .filter(Boolean)
+                .map((item: any) => (
+                  <View key={item.label} style={[styles.detailRow, { borderBottomColor: borderCol }]}>
+                    <View style={[styles.detailIcon, { backgroundColor: "#315d93" + "18" }]}>
+                      <Feather name={item.icon} size={14} color="#315d93" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.detailLabel, { color: textMuted }]}>{item.label}</Text>
+                      <Text style={[styles.detailValue, { color: textPrimary }]}>{item.value}</Text>
+                    </View>
                   </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.detailLabel, { color: textMuted }]}>{item.label}</Text>
-                    <Text style={[styles.detailValue, { color: textPrimary }]}>{item.value}</Text>
-                  </View>
-                </View>
-              ))}
+                ))}
             </View>
 
             <View style={[styles.disclaimerCard, { backgroundColor: colors.isDark ? "rgba(255,255,255,0.04)" : "#FFF7ED", borderColor: "#FED7AA" }]}>
@@ -167,14 +238,13 @@ export default function ProviderDetailScreen() {
           </>
         )}
 
-        {/* SERVICES */}
         {activeTab === "services" && (
           <>
             <Text style={[styles.cardTitle, { color: textPrimary }]}>Available Consultation Types</Text>
 
-            {doctor.consultationTypes.includes("video") && (
+            {hasVideo && (
               <Pressable
-                onPress={startVideoCall}
+                onPress={goVideoCall}
                 style={({ pressed }) => [styles.serviceRow, { backgroundColor: "#202937", borderColor: "#315d93", opacity: pressed ? 0.9 : 1 }]}
               >
                 <View style={[styles.serviceIcon, { backgroundColor: "#315d93" + "40" }]}>
@@ -183,19 +253,19 @@ export default function ProviderDetailScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.serviceTitle, { color: "#fff" }]}>Video Consultation</Text>
                   <Text style={[styles.serviceDesc, { color: "rgba(255,255,255,0.55)" }]}>Secure in-app video call · No external apps</Text>
-                  <Text style={[{ color: "#7FA8D8", fontSize: 12, fontFamily: "Inter_600SemiBold", marginTop: 3 }]}>
-                    ETB {(doctor.price / 100).toLocaleString()} · {doctor.available ? "Available Now" : "Book ahead"}
+                  <Text style={{ color: "#7FA8D8", fontSize: 12, fontFamily: "Inter_600SemiBold", marginTop: 3 }}>
+                    {fee} · {isAvailable ? "Available Now" : "Book ahead"}
                   </Text>
                 </View>
-                <View style={[styles.liveTag, { backgroundColor: doctor.available ? "#059669" : "#64748B" }]}>
-                  <Text style={styles.liveTagText}>{doctor.available ? "LIVE" : "BOOK"}</Text>
+                <View style={[styles.liveTag, { backgroundColor: isAvailable ? "#059669" : "#64748B" }]}>
+                  <Text style={styles.liveTagText}>{isAvailable ? "LIVE" : "BOOK"}</Text>
                 </View>
               </Pressable>
             )}
 
-            {doctor.consultationTypes.includes("phone") && (
+            {hasAudio && (
               <Pressable
-                onPress={bookAppointment}
+                onPress={() => goBook("phone")}
                 style={({ pressed }) => [styles.serviceRow, { backgroundColor: cardBg, borderColor: borderCol, opacity: pressed ? 0.9 : 1 }]}
               >
                 <View style={[styles.serviceIcon, { backgroundColor: "#059669" + "18" }]}>
@@ -211,17 +281,17 @@ export default function ProviderDetailScreen() {
               </Pressable>
             )}
 
-            {doctor.consultationTypes.includes("homecare") && (
+            {hasInPerson && (
               <Pressable
-                onPress={bookAppointment}
+                onPress={() => goBook("inPerson")}
                 style={({ pressed }) => [styles.serviceRow, { backgroundColor: cardBg, borderColor: borderCol, opacity: pressed ? 0.9 : 1 }]}
               >
-                <View style={[styles.serviceIcon, { backgroundColor: "#D97706" + "18" }]}>
-                  <Feather name="home" size={22} color="#D97706" />
+                <View style={[styles.serviceIcon, { backgroundColor: "#315d93" + "18" }]}>
+                  <Feather name="activity" size={22} color="#315d93" />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.serviceTitle, { color: textPrimary }]}>Home Care Visit</Text>
-                  <Text style={[styles.serviceDesc, { color: textMuted }]}>Doctor visits you at home</Text>
+                  <Text style={[styles.serviceTitle, { color: textPrimary }]}>In-Person Visit</Text>
+                  <Text style={[styles.serviceDesc, { color: textMuted }]}>Visit the clinic at their location</Text>
                 </View>
                 <View style={[styles.availBadge, { backgroundColor: "#05966920" }]}>
                   <Text style={[styles.availText, { color: "#059669" }]}>Available</Text>
@@ -229,13 +299,39 @@ export default function ProviderDetailScreen() {
               </Pressable>
             )}
 
-            {/* Online status */}
+            {hasHomeVisit && (
+              <Pressable
+                onPress={() => goBook("homecare")}
+                style={({ pressed }) => [styles.serviceRow, { backgroundColor: cardBg, borderColor: borderCol, opacity: pressed ? 0.9 : 1 }]}
+              >
+                <View style={[styles.serviceIcon, { backgroundColor: "#D97706" + "18" }]}>
+                  <Feather name="home" size={22} color="#D97706" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.serviceTitle, { color: textPrimary }]}>Home Care Visit</Text>
+                  <Text style={[styles.serviceDesc, { color: textMuted }]}>Provider visits you at your location</Text>
+                </View>
+                <View style={[styles.availBadge, { backgroundColor: "#05966920" }]}>
+                  <Text style={[styles.availText, { color: "#059669" }]}>Available</Text>
+                </View>
+              </Pressable>
+            )}
+
+            {!hasVideo && !hasAudio && !hasInPerson && !hasHomeVisit && (
+              <View style={[styles.card, { backgroundColor: cardBg, borderColor: borderCol, alignItems: "center", paddingVertical: 24 }]}>
+                <Feather name="info" size={28} color={textMuted} />
+                <Text style={{ color: textMuted, fontFamily: "Inter_400Regular", fontSize: 13, marginTop: 10, textAlign: "center" }}>
+                  No services configured yet. Contact the provider directly.
+                </Text>
+              </View>
+            )}
+
             <View style={[styles.card, { backgroundColor: cardBg, borderColor: borderCol }]}>
               <Text style={[styles.cardTitle, { color: textPrimary }]}>Current Status</Text>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                <View style={[styles.statusCircle, { backgroundColor: doctor.onlineStatus ? "#059669" : "#64748B" }]} />
+                <View style={[styles.statusCircle, { backgroundColor: isAvailable ? "#059669" : "#64748B" }]} />
                 <Text style={[{ fontSize: 14, fontFamily: "Inter_400Regular", flex: 1 }, { color: textPrimary }]}>
-                  {doctor.onlineStatus ? "Online — Ready for consultations" : "Currently offline"}
+                  {isAvailable ? "Available — Ready for consultations" : "Currently unavailable"}
                 </Text>
               </View>
             </View>
@@ -243,19 +339,18 @@ export default function ProviderDetailScreen() {
         )}
       </ScrollView>
 
-      {/* ── Persistent bottom action bar ── */}
       <View style={[styles.bottomBar, { paddingBottom: bottomPad + 10, backgroundColor: bg, borderTopColor: borderCol }]}>
         <Pressable
-          onPress={bookAppointment}
+          onPress={() => goBook()}
           style={({ pressed }) => [styles.bookBtn, { opacity: pressed ? 0.9 : 1 }]}
         >
           <Feather name="calendar" size={16} color="#fff" />
-          <Text style={styles.bookBtnText}>Book · ETB {(doctor.price / 100).toLocaleString()}</Text>
+          <Text style={styles.bookBtnText}>Book · {fee}</Text>
         </Pressable>
 
-        {doctor.consultationTypes.includes("video") && (
+        {hasVideo && (
           <Pressable
-            onPress={startVideoCall}
+            onPress={goVideoCall}
             style={({ pressed }) => [styles.videoBtn, { opacity: pressed ? 0.9 : 1, borderColor: "#315d93" }]}
           >
             <Feather name="video" size={16} color="#315d93" />
@@ -270,7 +365,7 @@ export default function ProviderDetailScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: { backgroundColor: "#202937", paddingHorizontal: 20, paddingBottom: 0 },
-  backBtn: { marginBottom: 16 },
+  backBtn: { marginBottom: 16, width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   profileSection: { alignItems: "center", gap: 6, marginBottom: 16 },
   avatarWrap: { position: "relative" },
   avatar: { width: 84, height: 84, borderRadius: 42, backgroundColor: "rgba(49,93,147,0.5)", alignItems: "center", justifyContent: "center" },
@@ -306,7 +401,6 @@ const styles = StyleSheet.create({
   liveTag: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
   liveTagText: { color: "#fff", fontSize: 11, fontFamily: "Inter_700Bold", letterSpacing: 0.5 },
   statusCircle: { width: 12, height: 12, borderRadius: 6 },
-  // Bottom bar
   bottomBar: { flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingTop: 14, borderTopWidth: 0.5 },
   bookBtn: { flex: 1, backgroundColor: "#202937", borderRadius: 14, padding: 15, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   bookBtnText: { color: "#fff", fontSize: 14, fontFamily: "Inter_700Bold" },

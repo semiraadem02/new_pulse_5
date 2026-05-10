@@ -707,6 +707,35 @@ export default function HealthcareScreen() {
                         </Text>
                       </Pressable>
                     )}
+                    {(() => {
+                      const sType = b.serviceType ?? b.consultationType ?? "";
+                      const isVideo = sType === "video" || sType === "Video Consultation";
+                      const isConfirmed = rawStatus === "scheduled" || rawStatus === "accepted" || rawStatus === "confirmed";
+                      if (!isVideo || !isConfirmed) return null;
+                      return (
+                        <Pressable
+                          onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                            router.push({
+                              pathname: "/video-consultation",
+                              params: {
+                                appointmentId: b.id,
+                                doctorId: doctorId ?? "",
+                                doctorName: providerName,
+                                specialty,
+                                isDoctor: "false",
+                              },
+                            });
+                          }}
+                          style={[styles.reuploadBtn, { borderColor: "#315d93", backgroundColor: "#315d93", flexDirection: "row", alignItems: "center", gap: 4 }]}
+                        >
+                          <Feather name="video" size={10} color="#fff" />
+                          <Text style={{ color: "#fff", fontSize: 10, fontFamily: "Inter_600SemiBold" }}>
+                            Join Video
+                          </Text>
+                        </Pressable>
+                      );
+                    })()}
                   </View>
                 </View>
               );

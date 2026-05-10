@@ -1,0 +1,156 @@
+We need to fix two critical production issues in our TypeScript healthcare mobile app using Supabase and Jitsi.
+
+IMPORTANT:
+Do not redesign the app.
+Fix the existing architecture safely.
+
+==================================================
+ISSUE 1 — DOCTOR DETAIL SCREEN SHOWS SAME PERSON
+================================================
+
+Current bug:
+When clicking different providers from the provider list, every profile opens the same doctor profile (Tesfaye Bekele).
+
+This means the doctor details page is using static/mock/fallback data instead of the clicked doctor record.
+
+Required fixes:
+
+1. The provider list must navigate using the selected doctor's unique identifier.
+
+Example:
+router.push(`/doctor/${doctor.userId}`)
+or
+navigation.navigate("DoctorDetails", {
+doctorId: doctor.userId
+})
+
+2. Doctor details page must dynamically fetch the selected doctor from Supabase using the passed doctorId/userId.
+
+Use:
+.from("doctors")
+.select("*")
+.eq("userId", doctorId)
+.single()
+
+3. Remove all hardcoded doctor objects, mock profile data, fallback Tesfaye data, and static state.
+
+4. Ensure each clicked provider displays:
+
+* correct name
+* specialty
+* consultation fee
+* hospital
+* bio
+* experience
+* certificates
+* service modes
+* profile image
+* availability
+
+5. Add proper loading state and error handling.
+
+6. Ensure navigation works correctly from:
+
+* provider list
+* search results
+* favorites
+* appointments
+* recommendations
+
+==================================================
+ISSUE 2 — JITSI VIDEO CONSULTATION BROKEN
+=========================================
+
+Current issue:
+Video consultation does not open properly.
+Doctor and client cannot see each other.
+Appointments are already booked but video session fails.
+
+We need a complete functional telemedicine flow similar to Telegram/Google Meet behavior.
+
+Required implementation:
+
+1. Create unique Jitsi room per appointment.
+
+Room name format example:
+pulse_{appointmentId}
+
+NEVER use static room names.
+
+2. Both doctor and patient must join the EXACT SAME room using appointmentId.
+
+3. Appointment object must contain:
+
+* appointmentId
+* patientId
+* doctorUserId
+* date
+* status
+* serviceType
+
+4. Video call button should only appear when:
+
+* appointment status = scheduled
+* serviceType = video
+
+5. When user clicks "Join Video Consultation":
+   Open Jitsi meeting correctly.
+
+6. Fix all Jitsi integration issues:
+
+* broken navigation
+* undefined room names
+* invalid params
+* missing permissions
+* failed WebView rendering
+* async loading bugs
+
+7. Ensure camera and microphone permissions work on Android and iOS.
+
+8. Add proper join configuration:
+
+* display name
+* email
+* avatar if available
+
+9. Add loading indicators while meeting initializes.
+
+10. Handle meeting events:
+
+* onConferenceJoined
+* onConferenceTerminated
+* onParticipantJoined
+
+11. Ensure BOTH provider app and client app can:
+
+* create meeting
+* join meeting
+* reconnect properly
+
+12. Fix appointment synchronization:
+    If appointment is cancelled/completed:
+    disable meeting access.
+
+13. Remove all placeholder meeting logic and fake buttons.
+
+14. Ensure the meeting screen opens reliably from:
+    My Appointments page.
+
+15. Keep current UI design stable.
+
+==================================================
+FINAL REQUIREMENT
+=================
+
+Do NOT create mock data.
+Do NOT use static doctor profiles.
+Do NOT use temporary meeting hacks.
+
+Implement production-safe dynamic functionality using:
+
+* Supabase
+* existing appointments table
+* existing doctors table
+* Jitsi integration
+
+Fix the app without breaking existing provider approval workflow.
