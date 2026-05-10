@@ -18,3 +18,21 @@ expertMode = true
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 20000
+
+[[ports]]
+localPort = 8080
+externalPort = 8080
+
+[[ports]]
+localPort = 8081
+externalPort = 80
+
+[[ports]]
+localPort = 21803
+externalPort = 3000
+
+[userenv]
+
+[userenv.shared]
+EXPO_PUBLIC_SUPABASE_URL = "https://qxdqubzymuqgppwlzbsc.supabase.co"
+EXPO_PUBLIC_SUPABASE_ANON_KEY = "sb_publishable_N4bZft-uftnMX-o6zyBOwA_OkFTZlWK"

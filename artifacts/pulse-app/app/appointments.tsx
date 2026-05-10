@@ -1,0 +1,350 @@
+import { Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import { router } from "expo-router";
+import React, { useEffect, useState } from "react";
+import {
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useApp } from "@/context/AppContext";
+import { getAppointmentsForClient, subscribeToClientBookings, updateAppointmentStatus } from "@/lib/supabase";
+import { useColors } from "@/hooks/useColors";
+
+export default function AppointmentsScreen() {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const { user } = useApp();
+
+  const [appointments, setAppointments] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [filterStatus, setFilterStatus] = useState<"all" | "pending" | "confirmed" | "completed" | "cancelled">("all");
+
+  const topPad = Platform.OS === "web" ? 0 : insets.top;
+  const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
+
+  const isDark = colors.isDark;
+  const bg = isDark ? "#202937" : "#FFFFFF";
+  const textPrimary = isDark ? "#FFFFFF" : "#202937";
+  const textMuted = isDark ? "#94A3B8" : "#64748B";
+  const cardBg = isDark ? "rgba(255,255,255,0.08)" : "#F8FAFC";
+  const cardBorder = isDark ? "rgba(255,255,255,0.12)" : "#E2E8F0";
+
+  const fetchAppointments = async () => {
+    if (!user?.id) return;
+    setFetchError(null);
+    try {
+      const data = await getAppointmentsForClient(user.id);
+      setAppointments(data);
+    } catch (err: any) {
+      setFetchError(err?.message ?? "Could not load appointments. Check your connection and try again.");
+    }
+  };
+
+  useEffect(() => {
+    if (!user?.id) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    fetchAppointments().finally(() => setLoading(false));
+
+    const channel = subscribeToClientBookings(user.id, (appt, eventType) => {
+      if (eventType === "INSERT") {
+        setAppointments((prev) => [appt, ...prev]);
+      } else if (eventType === "UPDATE") {
+        setAppointments((prev) => prev.map((a) => (a.id === appt.id ? { ...a, ...appt } : a)));
+      } else if (eventType === "DELETE") {
+        setAppointments((prev) => prev.filter((a) => a.id !== appt.id));
+      }
+    });
+
+    return () => { channel.unsubscribe(); };
+  }, [user?.id]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await fetchAppointments();
+    setRefreshing(false);
+  };
+
+  const handleCancel = (apptId: string, doctorName: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    // optimistic update
+    setAppointments((prev) =>
+      prev.map((a) => (a.id === apptId ? { ...a, status: "cancelled" } : a))
+    );
+    updateAppointmentStatus(apptId, "cancelled").catch(() => {
+      // revert on failure
+      setAppointments((prev) =>
+        prev.map((a) => (a.id === apptId ? { ...a, status: "pending" } : a))
+      );
+    });
+  };
+
+  const filteredAppts = appointments.filter((a) => {
+    if (filterStatus === "all") return true;
+    const s = a.status ?? "pending";
+    if (filterStatus === "confirmed") return s === "confirmed" || s === "accepted" || s === "scheduled";
+    return s === filterStatus;
+  });
+
+  const statusColor = (status: string) => {
+    if (status === "accepted" || status === "confirmed" || status === "scheduled") return "#059669";
+    if (status === "completed") return "#315d93";
+    if (status === "pending") return "#D97706";
+    if (status === "cancelled" || status === "declined") return "#DC2626";
+    return "#64748B";
+  };
+
+  const statusLabel = (status: string) => {
+    if (status === "scheduled" || status === "accepted" || status === "confirmed") return "Confirmed";
+    if (status === "completed") return "Completed";
+    if (status === "pending") return "Pending";
+    if (status === "declined") return "Declined";
+    if (status === "cancelled") return "Cancelled";
+    return status;
+  };
+
+  return (
+    <View style={[styles.container, { backgroundColor: bg }]}>
+      {/* Header */}
+      <View style={[styles.header, { paddingTop: topPad + 12, backgroundColor: "#202937" }]}>
+        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+          <Feather name="arrow-left" size={20} color="#fff" />
+        </Pressable>
+        <Text style={styles.headerTitle}>My Appointments</Text>
+        <Pressable
+          onPress={() => router.push("/booking")}
+          style={styles.newBtn}
+        >
+          <Feather name="plus" size={18} color="#fff" />
+        </Pressable>
+      </View>
+
+      {/* Filter Pills */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterRow}
+      >
+        {(["all", "pending", "confirmed", "completed", "cancelled"] as const).map((f) => {
+          const active = filterStatus === f;
+          const count = f === "all"
+            ? appointments.length
+            : appointments.filter((a) => {
+                const s = a.status ?? "pending";
+                if (f === "confirmed") return s === "confirmed" || s === "accepted" || s === "scheduled";
+                return s === f;
+              }).length;
+          return (
+            <Pressable
+              key={f}
+              onPress={() => setFilterStatus(f)}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: active ? "#315d93" : (isDark ? "rgba(255,255,255,0.08)" : "#F4F7FB"),
+                  borderColor: active ? "#315d93" : cardBorder,
+                },
+              ]}
+            >
+              <Text style={[styles.filterText, { color: active ? "#fff" : textMuted }]}>
+                {f.charAt(0).toUpperCase() + f.slice(1)}
+              </Text>
+              {count > 0 && (
+                <View style={[styles.countBadge, { backgroundColor: active ? "rgba(255,255,255,0.25)" : "#315d93" + "20" }]}>
+                  <Text style={[styles.countText, { color: active ? "#fff" : "#315d93" }]}>{count}</Text>
+                </View>
+              )}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: bottomPad + 80 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#315d93" />}
+      >
+        {!user ? (
+          <View style={styles.emptyState}>
+            <Feather name="lock" size={44} color="#315d93" />
+            <Text style={[styles.emptyTitle, { color: textPrimary }]}>Sign In Required</Text>
+            <Text style={[styles.emptyText, { color: textMuted }]}>
+              Sign in to view and manage your appointments.
+            </Text>
+            <Pressable onPress={() => router.push("/(tabs)/you")} style={[styles.findBtn, { backgroundColor: "#315d93" }]}>
+              <Text style={styles.findBtnText}>Sign In</Text>
+            </Pressable>
+          </View>
+        ) : loading ? (
+          <View style={styles.emptyState}>
+            <Feather name="loader" size={36} color="#315d93" />
+            <Text style={[styles.emptyText, { color: textMuted, marginTop: 8 }]}>Loading…</Text>
+          </View>
+        ) : fetchError ? (
+          <View style={styles.emptyState}>
+            <Feather name="alert-circle" size={44} color="#DC2626" />
+            <Text style={[styles.emptyTitle, { color: textPrimary }]}>Could Not Load</Text>
+            <Text style={[styles.emptyText, { color: textMuted }]}>{fetchError}</Text>
+            <Pressable
+              onPress={() => { setLoading(true); fetchAppointments().finally(() => setLoading(false)); }}
+              style={[styles.findBtn, { backgroundColor: "#315d93" }]}
+            >
+              <Text style={styles.findBtnText}>Try Again</Text>
+            </Pressable>
+          </View>
+        ) : filteredAppts.length === 0 ? (
+          <View style={styles.emptyState}>
+            <Feather name="calendar" size={44} color="#315d93" />
+            <Text style={[styles.emptyTitle, { color: textPrimary }]}>
+              {filterStatus === "all" ? "No Appointments" : `No ${filterStatus} appointments`}
+            </Text>
+            <Text style={[styles.emptyText, { color: textMuted }]}>
+              {filterStatus === "all"
+                ? "Book your first consultation from the Healthcare tab."
+                : "Try a different filter."}
+            </Text>
+            {filterStatus === "all" && (
+              <Pressable
+                onPress={() => router.push("/(tabs)/healthcare")}
+                style={[styles.findBtn, { backgroundColor: "#315d93" }]}
+              >
+                <Text style={styles.findBtnText}>Find Providers</Text>
+              </Pressable>
+            )}
+          </View>
+        ) : (
+          filteredAppts.map((a) => {
+            const rawStatus = a.status ?? "pending";
+            const sColor = statusColor(rawStatus);
+            const sLabel = statusLabel(rawStatus);
+            const providerName = a.doctorName ?? a.providerName ?? "Provider";
+            const specialty = a.specialty ?? "";
+            const rawDate = a.date;
+            let dateStr = "";
+            let timeStr = "";
+            if (rawDate) {
+              try {
+                const d = new Date(rawDate);
+                dateStr = d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+                timeStr = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+              } catch {
+                dateStr = String(rawDate);
+              }
+            }
+            const amount = a.totalPrice ?? a.consultationFee ?? a.amount ?? 0;
+            const serviceType = a.serviceType ?? a.consultationType ?? "";
+            const canCancel = rawStatus === "pending";
+
+            return (
+              <View
+                key={a.id}
+                style={[
+                  styles.apptCard,
+                  { backgroundColor: cardBg, borderColor: cardBorder, borderLeftWidth: 3, borderLeftColor: sColor },
+                ]}
+              >
+                <View style={styles.apptRow}>
+                  <View style={[styles.apptIcon, { backgroundColor: "#315d93" + "15" }]}>
+                    <Feather name="calendar" size={20} color="#315d93" />
+                  </View>
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text style={[styles.apptDoctor, { color: textPrimary }]}>{providerName}</Text>
+                    {specialty ? <Text style={[styles.apptSpecialty, { color: "#315d93" }]}>{specialty}</Text> : null}
+                    {serviceType ? <Text style={[styles.apptService, { color: textMuted }]}>{serviceType}</Text> : null}
+                    {dateStr ? (
+                      <Text style={[styles.apptDate, { color: textMuted }]}>
+                        {dateStr}{timeStr ? ` · ${timeStr}` : ""}
+                      </Text>
+                    ) : null}
+                    <Text style={[styles.apptAmount, { color: "#059669" }]}>
+                      ETB {Number(amount).toLocaleString()}
+                    </Text>
+                  </View>
+                  <View style={[styles.statusBadge, { backgroundColor: sColor + "18" }]}>
+                    <Text style={[styles.statusText, { color: sColor }]}>{sLabel}</Text>
+                  </View>
+                </View>
+
+                {(canCancel || rawStatus === "cancelled" || rawStatus === "declined") && (
+                  <View style={[styles.apptActions, { borderTopColor: cardBorder }]}>
+                    {rawStatus === "cancelled" || rawStatus === "declined" ? (
+                      <Pressable
+                        onPress={() => {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                          router.push({
+                            pathname: "/booking",
+                            params: { doctorId: a.doctorUserId, doctorName: providerName, specialty },
+                          });
+                        }}
+                        style={[styles.actionBtn, { backgroundColor: "#315d93" + "15", borderColor: "#315d93" }]}
+                      >
+                        <Feather name="refresh-cw" size={13} color="#315d93" />
+                        <Text style={[styles.actionBtnText, { color: "#315d93" }]}>Book Again</Text>
+                      </Pressable>
+                    ) : (
+                      <Pressable
+                        onPress={() => {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                          handleCancel(a.id, providerName);
+                        }}
+                        style={[styles.actionBtn, { backgroundColor: "#DC2626" + "10", borderColor: "#DC2626" }]}
+                      >
+                        <Feather name="x" size={13} color="#DC2626" />
+                        <Text style={[styles.actionBtnText, { color: "#DC2626" }]}>Cancel</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                )}
+              </View>
+            );
+          })
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  header: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    paddingHorizontal: 16, paddingBottom: 14,
+  },
+  backBtn: { padding: 4 },
+  headerTitle: { color: "#fff", fontSize: 18, fontFamily: "Inter_700Bold", flex: 1, textAlign: "center" },
+  newBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 18 },
+  filterRow: { gap: 8, paddingHorizontal: 16, paddingVertical: 12, alignItems: "center" },
+  filterChip: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, borderWidth: 1 },
+  filterText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
+  countBadge: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 10 },
+  countText: { fontSize: 10, fontFamily: "Inter_700Bold" },
+  emptyState: { alignItems: "center", gap: 12, paddingTop: 60, paddingHorizontal: 24 },
+  emptyTitle: { fontSize: 18, fontFamily: "Inter_700Bold" },
+  emptyText: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center", lineHeight: 20 },
+  findBtn: { paddingHorizontal: 24, paddingVertical: 12, borderRadius: 24, marginTop: 4 },
+  findBtnText: { color: "#fff", fontSize: 14, fontFamily: "Inter_600SemiBold" },
+  apptCard: { borderRadius: 14, borderWidth: 1, overflow: "hidden" },
+  apptRow: { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 14 },
+  apptIcon: { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  apptDoctor: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
+  apptSpecialty: { fontSize: 12, fontFamily: "Inter_500Medium" },
+  apptService: { fontSize: 11, fontFamily: "Inter_400Regular" },
+  apptDate: { fontSize: 11, fontFamily: "Inter_400Regular" },
+  apptAmount: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
+  statusBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, alignSelf: "flex-start" },
+  statusText: { fontSize: 10, fontFamily: "Inter_600SemiBold" },
+  apptActions: { flexDirection: "row", gap: 10, paddingHorizontal: 14, paddingBottom: 12, borderTopWidth: 0.5 },
+  actionBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, borderWidth: 1 },
+  actionBtnText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
+});
